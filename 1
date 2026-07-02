@@ -1,0 +1,547 @@
+import React, { useState } from 'react';
+import {
+  Plane, MapPin, Compass, Sparkles, Clock, Utensils, Camera,
+  ChevronDown, ChevronUp, Loader2, Mountain, Wine, Landmark, Waves, ArrowRight
+} from 'lucide-react';
+
+const palette = {
+  void: '#0B1220',
+  surface: '#101A30',
+  raised: '#182545',
+  raisedBorder: '#26355C',
+  amber: '#F0A93A',
+  amberDim: '#8A6524',
+  teal: '#49C9B8',
+  paper: '#F3EFE4',
+  muted: '#8996AC',
+  divider: '#233156',
+};
+
+const STYLE_OPTIONS = [
+  { id: 'adventure', label: 'Adventure', icon: Mountain },
+  { id: 'culture', label: 'Culture & history', icon: Landmark },
+  { id: 'food', label: 'Food & drink', icon: Wine },
+  { id: 'relax', label: 'Relaxation', icon: Waves },
+];
+
+const PACE_OPTIONS = ['Relaxed', 'Balanced', 'Packed'];
+const BUDGET_OPTIONS = ['Budget', 'Mid-range', 'Luxury'];
+
+const TYPE_ICON = {
+  food: Utensils, sight: Camera, adventure: Mountain,
+  culture: Landmark, relax: Waves, transit: Plane,
+};
+
+const TYPE_LABEL = {
+  food: 'FOOD', sight: 'SIGHT', adventure: 'ADV', culture: 'CULT', relax: 'REST', transit: 'MOVE',
+};
+
+export default function Waypoint() {
+  const [destination, setDestination] = useState('');
+  const [duration, setDuration] = useState(4);
+  const [when, setWhen] = useState('');
+  const [styles, setStyles] = useState([]);
+  const [pace, setPace] = useState('Balanced');
+  const [budget, setBudget] = useState('Mid-range');
+  const [status, setStatus] = useState('idle'); // idle | loading | done | error
+  const [itinerary, setItinerary] = useState(null);
+  const [error, setError] = useState('');
+  const [openDay, setOpenDay] = useState(1);
+
+  const toggleStyle = (id) => {
+    setStyles((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
+  };
+
+  const generate = async () => {
+    if (!destination.trim()) {
+      setError('Enter a destination before you board.');
+      return;
+    }
+    setError('');
+    setStatus('loading');
+    setItinerary(null);
+
+    const prompt = `Create a detailed ${duration}-day travel itinerary for ${destination}.
+Travel style focus: ${styles.length ? styles.join(', ') : 'general sightseeing, well-rounded'}.
+Pace: ${pace}. Budget level: ${budget}. ${when ? `Time of travel: ${when}.` : ''}
+
+Respond with ONLY valid JSON, no markdown code fences, no commentary before or after, matching exactly this shape:
+{
+  "tripTitle": string,
+  "summary": string (max 30 words, evocative but concrete),
+  "days": [
+    {
+      "day": number,
+      "title": string (short theme for the day, 2-5 words),
+      "activities": [
+        {"time": "HH:MM", "name": string, "description": string (max 22 words), "type": "food"|"sight"|"adventure"|"culture"|"relax"|"transit"}
+      ],
+      "tip": string (one concrete local tip, max 20 words)
+    }
+  ]
+}
+Include 4-6 activities per day, ordered chronologically by time. Be specific with real place names where possible.`;
+
+    try {
+      const response = await fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model: 'claude-sonnet-4-6',
+          max_tokens: 4000,
+          messages: [{ role: 'user', content: prompt }],
+        }),
+      });
+
+      if (!response.ok) throw new Error('bad response');
+      const data = await response.json();
+      const text = (data.content || []).map((b) => b.text || '').join('\n');
+      const clean = text.replace(/```json|```/g, '').trim();
+      const parsed = JSON.parse(clean);
+      if (!parsed.days || !Array.isArray(parsed.days)) throw new Error('bad shape');
+
+      setItinerary(parsed);
+      setOpenDay(1);
+      setStatus('done');
+    } catch (e) {
+      setError('The board jammed mid-flip. Try again in a moment.');
+      setStatus('error');
+    }
+  };
+
+  const canGenerate = destination.trim().length > 0 && status !== 'loading';
+
+  return (
+    <div style={{ background: palette.void, minHeight: '100vh', color: palette.paper }}>
+      <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400..900;1,9..144,400..900&family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap');
+
+        .wp-display { font-family: 'Fraunces', serif; }
+        .wp-body { font-family: 'Inter', sans-serif; }
+        .wp-mono { font-family: 'IBM Plex Mono', monospace; }
+
+        @keyframes flapIn {
+          0% { opacity: 0; transform: rotateX(85deg) translateY(-8px); }
+          60% { opacity: 1; transform: rotateX(-6deg); }
+          100% { opacity: 1; transform: rotateX(0deg); }
+        }
+        .flap-in { animation: flapIn 0.55s ease-out both; transform-origin: top center; }
+
+        @keyframes pulseDash {
+          0%, 100% { opacity: 0.35; }
+          50% { opacity: 0.9; }
+        }
+        .pulse-dash { animation: pulseDash 1.6s ease-in-out infinite; }
+
+        @media (prefers-reduced-motion: reduce) {
+          .flap-in { animation: none; }
+          .pulse-dash { animation: none; }
+        }
+
+        .wp-chip { transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease; }
+        .wp-input:focus-visible, .wp-chip:focus-visible, .wp-btn:focus-visible, .wp-day:focus-visible {
+          outline: 2px solid ${palette.amber};
+          outline-offset: 2px;
+        }
+      `}</style>
+
+      {/* Header */}
+      <header className="wp-body" style={{ borderBottom: `1px solid ${palette.divider}` }}>
+        <div className="max-w-5xl mx-auto flex items-center justify-between px-6 py-5">
+          <div className="flex items-center gap-2">
+            <Compass size={20} color={palette.amber} />
+            <span className="wp-mono" style={{ letterSpacing: '0.12em', fontSize: 14, color: palette.paper }}>
+              WAYPOINT
+            </span>
+          </div>
+          <span className="wp-mono" style={{ fontSize: 11, color: palette.muted, letterSpacing: '0.08em' }}>
+            AI ITINERARY DESK
+          </span>
+        </div>
+      </header>
+
+      {/* Hero */}
+      <section className="max-w-5xl mx-auto px-6 pt-16 pb-10">
+        <p className="wp-mono" style={{ color: palette.teal, fontSize: 12, letterSpacing: '0.15em', marginBottom: 14 }}>
+          NOW BOARDING Â· YOUR NEXT TRIP
+        </p>
+        <h1
+          className="wp-display"
+          style={{ fontSize: 'clamp(2.2rem, 5vw, 3.6rem)', fontWeight: 600, lineHeight: 1.08, maxWidth: 720 }}
+        >
+          Plan a trip worth <span style={{ fontStyle: 'italic', color: palette.amber }}>the packing.</span>
+        </h1>
+        <p className="wp-body" style={{ color: palette.muted, fontSize: 17, maxWidth: 520, marginTop: 18, lineHeight: 1.6 }}>
+          Tell Waypoint where you're headed and how you like to travel. Get a day-by-day
+          itinerary back, built like a proper departure board â€” one flap at a time.
+        </p>
+      </section>
+
+      {/* Planner card */}
+      <section className="max-w-5xl mx-auto px-6 pb-16">
+        <div
+          className="wp-body"
+          style={{
+            background: palette.surface,
+            border: `1px solid ${palette.divider}`,
+            borderRadius: 14,
+            padding: '28px 28px 32px',
+          }}
+        >
+          <div className="grid gap-6 sm:grid-cols-2">
+            <div>
+              <label className="wp-mono" style={{ fontSize: 11, color: palette.muted, letterSpacing: '0.08em' }}>
+                DESTINATION
+              </label>
+              <div className="flex items-center gap-2 mt-2" style={{ borderBottom: `1px solid ${palette.divider}`, paddingBottom: 8 }}>
+                <MapPin size={16} color={palette.amber} />
+                <input
+                  className="wp-input wp-body"
+                  value={destination}
+                  onChange={(e) => setDestination(e.target.value)}
+                  placeholder="Lisbon, Portugal"
+                  style={{
+                    background: 'transparent',
+                    border: 'none',
+                    color: palette.paper,
+                    fontSize: 16,
+                    width: '100%',
+                  }}
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="wp-mono" style={{ fontSize: 11, color: palette.muted, letterSpacing: '0.08em' }}>
+                WHEN (OPTIONAL)
+              </label>
+              <div className="flex items-center gap-2 mt-2" style={{ borderBottom: `1px solid ${palette.divider}`, paddingBottom: 8 }}>
+                <Clock size={16} color={palette.amber} />
+                <input
+                  className="wp-input wp-body"
+                  value={when}
+                  onChange={(e) => setWhen(e.target.value)}
+                  placeholder="Late September, flexible"
+                  style={{
+                    background: 'transparent',
+                    border: 'none',
+                    color: palette.paper,
+                    fontSize: 16,
+                    width: '100%',
+                  }}
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="mt-7">
+            <label className="wp-mono" style={{ fontSize: 11, color: palette.muted, letterSpacing: '0.08em' }}>
+              TRIP LENGTH â€” {duration} {duration === 1 ? 'DAY' : 'DAYS'}
+            </label>
+            <input
+              type="range"
+              min={1}
+              max={14}
+              value={duration}
+              onChange={(e) => setDuration(Number(e.target.value))}
+              className="w-full mt-3"
+              style={{ accentColor: palette.amber }}
+            />
+          </div>
+
+          <div className="mt-7">
+            <label className="wp-mono" style={{ fontSize: 11, color: palette.muted, letterSpacing: '0.08em' }}>
+              TRAVEL STYLE
+            </label>
+            <div className="flex flex-wrap gap-2 mt-3">
+              {STYLE_OPTIONS.map((opt) => {
+                const active = styles.includes(opt.id);
+                const Icon = opt.icon;
+                return (
+                  <button
+                    key={opt.id}
+                    onClick={() => toggleStyle(opt.id)}
+                    className="wp-chip wp-body flex items-center gap-1.5"
+                    style={{
+                      background: active ? palette.amber : 'transparent',
+                      color: active ? palette.void : palette.paper,
+                      border: `1px solid ${active ? palette.amber : palette.divider}`,
+                      borderRadius: 999,
+                      padding: '7px 14px',
+                      fontSize: 13.5,
+                    }}
+                  >
+                    <Icon size={14} />
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="grid gap-6 sm:grid-cols-2 mt-7">
+            <div>
+              <label className="wp-mono" style={{ fontSize: 11, color: palette.muted, letterSpacing: '0.08em' }}>
+                PACE
+              </label>
+              <div className="flex gap-2 mt-3">
+                {PACE_OPTIONS.map((p) => (
+                  <button
+                    key={p}
+                    onClick={() => setPace(p)}
+                    className="wp-chip wp-body"
+                    style={{
+                      background: pace === p ? palette.raised : 'transparent',
+                      border: `1px solid ${pace === p ? palette.teal : palette.divider}`,
+                      color: pace === p ? palette.teal : palette.muted,
+                      borderRadius: 8,
+                      padding: '6px 12px',
+                      fontSize: 13.5,
+                    }}
+                  >
+                    {p}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div>
+              <label className="wp-mono" style={{ fontSize: 11, color: palette.muted, letterSpacing: '0.08em' }}>
+                BUDGET
+              </label>
+              <div className="flex gap-2 mt-3">
+                {BUDGET_OPTIONS.map((b) => (
+                  <button
+                    key={b}
+                    onClick={() => setBudget(b)}
+                    className="wp-chip wp-body"
+                    style={{
+                      background: budget === b ? palette.raised : 'transparent',
+                      border: `1px solid ${budget === b ? palette.teal : palette.divider}`,
+                      color: budget === b ? palette.teal : palette.muted,
+                      borderRadius: 8,
+                      padding: '6px 12px',
+                      fontSize: 13.5,
+                    }}
+                  >
+                    {b}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {error && (
+            <p className="wp-body mt-6" style={{ color: '#E8895C', fontSize: 14 }}>
+              {error}
+            </p>
+          )}
+
+          <button
+            onClick={generate}
+            disabled={!canGenerate}
+            className="wp-btn wp-body flex items-center justify-center gap-2 mt-7"
+            style={{
+              background: canGenerate ? palette.amber : palette.raised,
+              color: canGenerate ? palette.void : palette.muted,
+              border: 'none',
+              borderRadius: 10,
+              padding: '13px 22px',
+              fontSize: 15.5,
+              fontWeight: 600,
+              width: '100%',
+              cursor: canGenerate ? 'pointer' : 'not-allowed',
+            }}
+          >
+            {status === 'loading' ? (
+              <>
+                <Loader2 size={18} className="animate-spin" />
+                Printing your boardâ€¦
+              </>
+            ) : (
+              <>
+                <Sparkles size={18} />
+                Build my itinerary
+              </>
+            )}
+          </button>
+        </div>
+      </section>
+
+      {/* Departure board / results */}
+      <section className="max-w-5xl mx-auto px-6 pb-24">
+        <div
+          style={{
+            background: palette.surface,
+            border: `1px solid ${palette.divider}`,
+            borderRadius: 14,
+            overflow: 'hidden',
+          }}
+        >
+          <div
+            className="flex items-center justify-between px-6 py-4"
+            style={{ borderBottom: `1px solid ${palette.divider}`, background: palette.raised }}
+          >
+            <span className="wp-mono" style={{ fontSize: 12, letterSpacing: '0.1em', color: palette.muted }}>
+              DEPARTURE BOARD
+            </span>
+            <span className="wp-mono" style={{ fontSize: 12, letterSpacing: '0.1em', color: palette.teal }}>
+              {status === 'done' && itinerary ? `${itinerary.days.length} DAYS READY` : 'AWAITING INPUT'}
+            </span>
+          </div>
+
+          {status === 'idle' && (
+            <div className="px-6 py-16 text-center wp-mono" style={{ color: palette.muted }}>
+              <p className="pulse-dash" style={{ fontSize: 22, letterSpacing: '0.3em' }}>â€” â€” â€” â€” â€”</p>
+              <p className="wp-body mt-4" style={{ fontSize: 14 }}>
+                Fill in the form above and your itinerary will flip into place here.
+              </p>
+            </div>
+          )}
+
+          {status === 'loading' && (
+            <div className="px-6 py-16 text-center wp-mono" style={{ color: palette.amber }}>
+              <p className="pulse-dash" style={{ fontSize: 22, letterSpacing: '0.3em' }}>Â· Â· Â· Â· Â·</p>
+              <p className="wp-body mt-4" style={{ color: palette.muted, fontSize: 14 }}>
+                Waypoint is charting the route.
+              </p>
+            </div>
+          )}
+
+          {status === 'error' && (
+            <div className="px-6 py-16 text-center">
+              <p className="wp-body" style={{ color: palette.muted, fontSize: 14 }}>
+                Nothing to show yet â€” fix the error above and try again.
+              </p>
+            </div>
+          )}
+
+          {status === 'done' && itinerary && (
+            <div>
+              <div className="px-6 py-6" style={{ borderBottom: `1px solid ${palette.divider}` }}>
+                <h2 className="wp-display flap-in" style={{ fontSize: 26, fontWeight: 600, color: palette.paper }}>
+                  {itinerary.tripTitle}
+                </h2>
+                <p className="wp-body flap-in" style={{ color: palette.muted, fontSize: 14.5, marginTop: 8, animationDelay: '0.08s' }}>
+                  {itinerary.summary}
+                </p>
+              </div>
+
+              {itinerary.days.map((day, di) => {
+                const isOpen = openDay === day.day;
+                return (
+                  <div key={day.day} style={{ borderBottom: `1px solid ${palette.divider}` }}>
+                    <button
+                      onClick={() => setOpenDay(isOpen ? null : day.day)}
+                      className="wp-day w-full flex items-center justify-between px-6 py-4 flap-in"
+                      style={{
+                        background: isOpen ? palette.raised : 'transparent',
+                        border: 'none',
+                        cursor: 'pointer',
+                        animationDelay: `${0.05 * di}s`,
+                      }}
+                    >
+                      <div className="flex items-center gap-4">
+                        <span
+                          className="wp-mono"
+                          style={{
+                            color: palette.void,
+                            background: palette.amber,
+                            borderRadius: 6,
+                            padding: '4px 9px',
+                            fontSize: 13,
+                            fontWeight: 600,
+                          }}
+                        >
+                          DAY {String(day.day).padStart(2, '0')}
+                        </span>
+                        <span className="wp-body" style={{ fontSize: 16, color: palette.paper, fontWeight: 500 }}>
+                          {day.title}
+                        </span>
+                      </div>
+                      {isOpen ? (
+                        <ChevronUp size={18} color={palette.muted} />
+                      ) : (
+                        <ChevronDown size={18} color={palette.muted} />
+                      )}
+                    </button>
+
+                    {isOpen && (
+                      <div className="px-6 pb-6">
+                        <div className="flex flex-col gap-3 mt-2">
+                          {day.activities.map((act, ai) => {
+                            const Icon = TYPE_ICON[act.type] || Camera;
+                            return (
+                              <div
+                                key={ai}
+                                className="flap-in flex gap-4 items-start"
+                                style={{ animationDelay: `${0.04 * ai}s` }}
+                              >
+                                <div className="flex flex-col items-center" style={{ minWidth: 64 }}>
+                                  <span className="wp-mono" style={{ fontSize: 13, color: palette.teal }}>
+                                    {act.time}
+                                  </span>
+                                  <span
+                                    className="wp-mono mt-1"
+                                    style={{
+                                      fontSize: 9.5,
+                                      color: palette.muted,
+                                      letterSpacing: '0.08em',
+                                      border: `1px solid ${palette.divider}`,
+                                      borderRadius: 4,
+                                      padding: '1px 5px',
+                                    }}
+                                  >
+                                    {TYPE_LABEL[act.type] || 'STOP'}
+                                  </span>
+                                </div>
+                                <div
+                                  style={{
+                                    background: palette.raised,
+                                    border: `1px solid ${palette.raisedBorder}`,
+                                    borderRadius: 10,
+                                    padding: '12px 14px',
+                                    flex: 1,
+                                  }}
+                                >
+                                  <div className="flex items-center gap-2">
+                                    <Icon size={14} color={palette.amber} />
+                                    <span className="wp-body" style={{ fontSize: 14.5, color: palette.paper, fontWeight: 600 }}>
+                                      {act.name}
+                                    </span>
+                                  </div>
+                                  <p className="wp-body mt-1.5" style={{ fontSize: 13.5, color: palette.muted, lineHeight: 1.5 }}>
+                                    {act.description}
+                                  </p>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+
+                        {day.tip && (
+                          <div
+                            className="flap-in flex items-start gap-2 mt-4"
+                            style={{ animationDelay: `${0.04 * day.activities.length}s` }}
+                          >
+                            <ArrowRight size={14} color={palette.teal} style={{ marginTop: 3 }} />
+                            <p className="wp-body" style={{ fontSize: 13, color: palette.teal, fontStyle: 'italic' }}>
+                              {day.tip}
+                            </p>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </section>
+
+      <footer className="wp-body px-6 pb-10 text-center" style={{ color: palette.muted, fontSize: 12.5 }}>
+        Waypoint drafts a starting point â€” double-check hours, prices, and bookings before you go.
+      </footer>
+    </div>
+  );
+}
